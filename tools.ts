@@ -3,8 +3,8 @@ import { gerarPdfOrcamento, brl, linkPdfProprio, type ResultadoPdf } from './pdf
 
 // Ferramentas que o Claude/ChatGPT enxergam. Cada uma vira uma ação da função
 // mcpHerogran no Base44, que aplica empresa, perfil e permissões.
-// V1: consultas + criar negócio + criar/abrir projeto. Nada de excluir,
-// marcar ganho/perdido, preço/desconto, usuários ou configurações.
+// Consultas + criar negócio + criar/abrir projeto + preço manual de peça e cobrança à parte.
+// Nada de excluir, marcar ganho/perdido, desconto, usuários ou configurações.
 
 interface Ferramenta {
   name: string;
@@ -210,6 +210,62 @@ export const FERRAMENTAS: Ferramenta[] = [
     acao: 'ver_orcamento',
   },
   {
+    name: 'definir_preco_manual',
+    title: 'Definir preço manual de peça',
+    description:
+      'Altera à mão o preço de uma peça do orçamento (igual à aba Preços do HEROGRAN). ' +
+      'Use ver_orcamento antes para pegar o nome exato da peça e do ambiente. ' +
+      'Por item (valores POR UNIDADE, em reais): itens.material, itens.montagem, itens.saia, itens.fronton, itens.cantos, itens.outros; null em um item volta ele ao calculado. ' +
+      'Ou valor_peca para o valor inteiro da peça por unidade. voltar_ao_calculado: true tira todo preço manual da peça. ' +
+      'Antes de gravar, mostre o que vai mudar e peça confirmação. A resposta traz o novo total e o PDF.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        peca: { type: 'string', description: 'Nome da peça, como aparece no ver_orcamento' },
+        ambiente: { type: 'string', description: 'Ambiente da peça (obrigatório se houver duas peças com o mesmo nome)' },
+        orcamento: { type: 'string', description: 'Nome do orçamento, opcional (padrão: o ativo)' },
+        itens: {
+          type: 'object',
+          description: 'Valores manuais por unidade, em reais',
+          properties: Object.fromEntries(['material', 'montagem', 'saia', 'fronton', 'cantos', 'outros'].map((k) => [k, { type: ['number', 'null'], minimum: 0 }])),
+          additionalProperties: false,
+        },
+        valor_peca: { type: 'number', minimum: 0, description: 'Valor inteiro da peça por unidade, em reais' },
+        voltar_ao_calculado: { type: 'boolean', description: 'true = tira o preço manual e volta ao cálculo do HEROGRAN' },
+      },
+      required: ['negocio_id', 'peca'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Definir preço manual de peça' },
+    acao: 'definir_preco_manual',
+  },
+  {
+    name: 'definir_cobranca_parte',
+    title: 'Cobrança à parte de produto/serviço',
+    description:
+      'Define se um produto ou serviço do orçamento fica fora do total (igual à aba Cobrança à parte). ' +
+      'forma: parte (cobrado à parte, com condicao e meio), direto (cliente compra direto, valor de referência), cortesia (não cobrado) ou total (volta a somar no total). ' +
+      'condicao: À vista, 50% de entrada + 50% na entrega, Na entrega, 2× sem juros, 3× sem juros, 6× sem juros ou 10× sem juros. ' +
+      'meio: Pix, Cartão de crédito, Cartão de débito, Boleto, Dinheiro ou Transferência. ' +
+      'Use ver_orcamento para ver os itens. Peça confirmação antes de gravar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        item: { type: 'string', description: 'Nome do produto ou serviço no orçamento' },
+        forma: { type: 'string', enum: ['parte', 'direto', 'cortesia', 'total'] },
+        condicao: { type: 'string', description: 'Condição de pagamento (só para forma parte)' },
+        meio: { type: 'string', description: 'Meio de pagamento (só para forma parte)' },
+        orcamento: { type: 'string', description: 'Nome do orçamento, opcional (padrão: o ativo)' },
+      },
+      required: ['negocio_id', 'item', 'forma'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Cobrança à parte de produto/serviço' },
+    acao: 'definir_cobranca_parte',
+  },
+  {
     name: 'adicionar_pecas_orcamento',
     title: 'Adicionar peças ao orçamento (CAD3D)',
     description:
@@ -364,10 +420,10 @@ export async function executarFerramenta(env: Env, props: Props, nome: string, a
   const r = linksAbsolutos(await acaoMcp(env, props, f.acao, args), base) as any;
 
   // Tudo automático: depois de lançar as peças, já calcula, grava o valor e gera o PDF
-  if (nome === 'adicionar_pecas_orcamento' && r?.success) {
+  if (['adicionar_pecas_orcamento', 'definir_preco_manual', 'definir_cobranca_parte'].includes(nome) && r?.success) {
     const p = await gerarPdfOrcamento(env, props, String(args.negocio_id || ''));
     const { aviso, ...resto } = r;
-    return { ...resto, ...resumoPdf(p, env, origem), ...(p.ok ? {} : { aviso }) };
+    return { ...resto, ...resumoPdf(p, env, origem), ...(p.ok || !aviso ? {} : { aviso }) };
   }
 
   // Ferramentas que reaproveitam detalhar_negociacao devolvem só o que interessa

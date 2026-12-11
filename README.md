@@ -23,7 +23,10 @@ O token do HEROGRAN fica cifrado no grant do OAuth e vale 7 dias. Depois disso, 
 | `abrir_herocad` | Link de desenho novo no HEROCAD já ligado à negociação |
 | `abrir_cad3d` | Link do projeto 3D do orçamento da negociação |
 
-Fora de propósito: excluir, marcar ganho/perdido, preço/desconto, usuários e configurações.
+| `definir_preco_manual` | Preço manual da peça, por item (material, montagem, saia, frontão, cantos) ou inteiro |
+| `definir_cobranca_parte` | Produto/serviço fora do total: à parte, cliente compra direto ou cortesia |
+
+Fora de propósito: excluir, marcar ganho/perdido, desconto, usuários e configurações.
 
 ## Publicar (pelo navegador)
 
