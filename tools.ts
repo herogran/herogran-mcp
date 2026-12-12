@@ -3,7 +3,7 @@ import { gerarPdfOrcamento, brl, linkPdfProprio, type ResultadoPdf } from './pdf
 
 // Ferramentas que o Claude/ChatGPT enxergam. Cada uma vira uma ação da função
 // mcpHerogran no Base44, que aplica empresa, perfil e permissões.
-// Consultas + criar negócio + criar/abrir projeto + preço manual de peça e cobrança à parte.
+// Consultas + criar negócio + criar/abrir projeto + preço manual de peça e cobrança à parte + recortes da produção.
 // Nada de excluir, marcar ganho/perdido, desconto, usuários ou configurações.
 
 interface Ferramenta {
@@ -321,6 +321,128 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Serviço só neste orçamento' },
     acao: 'adicionar_servico_orcamento',
+  },
+  {
+    name: 'ver_producao',
+    title: 'Ver produção e recortes',
+    description:
+      'Mostra a produção de uma negociação ganha: ambientes, peças (tipo técnico e medidas), se a ficha técnica foi conferida e os recortes numerados ' +
+      '(medida, eixo X e eixo Y em texto, como saem na OS) com as conferências automáticas (fora da peça, perto da borda, sobreposição). ' +
+      'Use antes de adicionar_recorte ou ajustar_recorte para saber nomes das peças e números dos recortes.',
+    inputSchema: {
+      type: 'object',
+      properties: { negocio_id: { type: 'string', description: 'Id da negociação' } },
+      required: ['negocio_id'],
+      additionalProperties: false,
+    },
+    annotations: { ...leitura, title: 'Ver produção e recortes' },
+    acao: 'ver_producao',
+  },
+  {
+    name: 'adicionar_recorte',
+    title: 'Adicionar recorte na peça (produção)',
+    description:
+      'Inclui um recorte no detalhamento técnico de uma peça da produção. Tipos: cuba, torneira, valvula, lixeira, tomada, cooktop, passagem, encaixe, outro. ' +
+      'Sem medida, usa a medida padrão do tipo; sem eixo, usa a posição padrão da tela (torneira alinhada à cuba e 6 cm atrás; tomada a 20 cm da direita e 10 do fundo; demais centralizados). ' +
+      'Medidas em cm (converta metros/milímetros). x = 0 na lateral esquerda; y = 0 na frente. Pergunte só o que faltar. ' +
+      'Antes de gravar, mostre um resumo curto e peça confirmação. A ficha da peça volta para "não conferida": avise que alguém precisa conferir na tela.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        peca: { type: 'string', description: 'Nome da peça, como aparece no ver_producao' },
+        ambiente: { type: 'string', description: 'Ambiente (obrigatório se houver peças com o mesmo nome)' },
+        tipo: { type: 'string', enum: ['cuba', 'torneira', 'valvula', 'lixeira', 'tomada', 'cooktop', 'passagem', 'encaixe', 'outro'] },
+        largura: { type: 'number', description: 'Recorte retangular: largura em cm (no comprimento da peça)' },
+        profundidade: { type: 'number', description: 'Recorte retangular: profundidade em cm' },
+        diametro: { type: 'number', description: 'Recorte redondo: diâmetro em cm (no lugar de largura/profundidade)' },
+        nome: { type: 'string', description: 'Nome que sai na OS (opcional), ex.: "Cuba inox sob bancada"' },
+        eixo_x: {
+          type: 'object',
+          description: 'Posição do eixo (centro) do recorte no comprimento da peça. Omitir mantém o padrão do HEROGRAN.',
+          properties: {
+            modo: { type: 'string', enum: ['borda', 'centro', 'alinhar'], description: 'borda = medida a partir de uma lateral; centro = centralizado; alinhar = mesmo eixo de outro recorte' },
+            lado: { type: 'string', enum: ['esquerda', 'direita'], description: 'Só no modo borda' },
+            distancia: { type: 'number', description: 'Só no modo borda: distância em cm' },
+            ate: { type: 'string', enum: ['eixo', 'borda'], description: 'Só no modo borda: a distância vai até o eixo do recorte (padrão) ou até a borda dele' },
+            recorte: { type: 'number', description: 'Só no modo alinhar: número do outro recorte' },
+            deslocamento: { type: 'number', description: 'Centro/alinhar: deslocamento em cm (opcional)' },
+          },
+          required: ['modo'],
+          additionalProperties: false,
+        },
+        eixo_y: {
+          type: 'object',
+          description: 'Posição do eixo (centro) do recorte na profundidade da peça (frente → fundo). Omitir mantém o padrão do HEROGRAN.',
+          properties: {
+            modo: { type: 'string', enum: ['borda', 'centro', 'alinhar', 'atras'], description: 'borda = medida a partir da frente ou do fundo (parede); centro; alinhar = mesmo eixo de outro recorte; atras = atrás de outro recorte (ex.: torneira atrás da cuba)' },
+            lado: { type: 'string', enum: ['frente', 'fundo'], description: 'Só no modo borda' },
+            distancia: { type: 'number', description: 'Modo borda: distância em cm. Modo atras: cm entre a borda de trás do outro recorte e o eixo deste' },
+            ate: { type: 'string', enum: ['eixo', 'borda'], description: 'Só no modo borda: até o eixo do recorte (padrão) ou até a borda dele' },
+            recorte: { type: 'number', description: 'Modos alinhar/atras: número do outro recorte' },
+            deslocamento: { type: 'number', description: 'Centro/alinhar: deslocamento em cm (opcional)' },
+          },
+          required: ['modo'],
+          additionalProperties: false,
+        },
+      },
+      required: ['negocio_id', 'peca', 'tipo'],
+      additionalProperties: false,
+    },
+    annotations: { ...criacao, title: 'Adicionar recorte na peça (produção)' },
+    acao: 'adicionar_recorte',
+  },
+  {
+    name: 'ajustar_recorte',
+    title: 'Ajustar recorte da peça (produção)',
+    description:
+      'Muda medida, nome ou eixo de um recorte já existente, pelo número dele (ver_producao). Só manda o que muda; o resto continua igual. ' +
+      'Medidas em cm. Antes de gravar, mostre o antes e o depois e peça confirmação. A ficha da peça volta para "não conferida".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        peca: { type: 'string', description: 'Nome da peça, como aparece no ver_producao' },
+        ambiente: { type: 'string', description: 'Ambiente (obrigatório se houver peças com o mesmo nome)' },
+        recorte: { type: 'number', description: 'Número do recorte (ver_producao)' },
+        largura: { type: 'number', description: 'Recorte retangular: largura em cm (no comprimento da peça)' },
+        profundidade: { type: 'number', description: 'Recorte retangular: profundidade em cm' },
+        diametro: { type: 'number', description: 'Recorte redondo: diâmetro em cm (no lugar de largura/profundidade)' },
+        nome: { type: 'string', description: 'Nome que sai na OS (opcional), ex.: "Cuba inox sob bancada"' },
+        eixo_x: {
+          type: 'object',
+          description: 'Posição do eixo (centro) do recorte no comprimento da peça. Omitir mantém o padrão do HEROGRAN.',
+          properties: {
+            modo: { type: 'string', enum: ['borda', 'centro', 'alinhar'], description: 'borda = medida a partir de uma lateral; centro = centralizado; alinhar = mesmo eixo de outro recorte' },
+            lado: { type: 'string', enum: ['esquerda', 'direita'], description: 'Só no modo borda' },
+            distancia: { type: 'number', description: 'Só no modo borda: distância em cm' },
+            ate: { type: 'string', enum: ['eixo', 'borda'], description: 'Só no modo borda: a distância vai até o eixo do recorte (padrão) ou até a borda dele' },
+            recorte: { type: 'number', description: 'Só no modo alinhar: número do outro recorte' },
+            deslocamento: { type: 'number', description: 'Centro/alinhar: deslocamento em cm (opcional)' },
+          },
+          required: ['modo'],
+          additionalProperties: false,
+        },
+        eixo_y: {
+          type: 'object',
+          description: 'Posição do eixo (centro) do recorte na profundidade da peça (frente → fundo). Omitir mantém o padrão do HEROGRAN.',
+          properties: {
+            modo: { type: 'string', enum: ['borda', 'centro', 'alinhar', 'atras'], description: 'borda = medida a partir da frente ou do fundo (parede); centro; alinhar = mesmo eixo de outro recorte; atras = atrás de outro recorte (ex.: torneira atrás da cuba)' },
+            lado: { type: 'string', enum: ['frente', 'fundo'], description: 'Só no modo borda' },
+            distancia: { type: 'number', description: 'Modo borda: distância em cm. Modo atras: cm entre a borda de trás do outro recorte e o eixo deste' },
+            ate: { type: 'string', enum: ['eixo', 'borda'], description: 'Só no modo borda: até o eixo do recorte (padrão) ou até a borda dele' },
+            recorte: { type: 'number', description: 'Modos alinhar/atras: número do outro recorte' },
+            deslocamento: { type: 'number', description: 'Centro/alinhar: deslocamento em cm (opcional)' },
+          },
+          required: ['modo'],
+          additionalProperties: false,
+        },
+      },
+      required: ['negocio_id', 'peca', 'recorte'],
+      additionalProperties: false,
+    },
+    annotations: { ...criacao, idempotentHint: true, title: 'Ajustar recorte da peça (produção)' },
+    acao: 'ajustar_recorte',
   },
   {
     name: 'duplicar_peca',
