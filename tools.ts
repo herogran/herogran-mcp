@@ -266,6 +266,81 @@ export const FERRAMENTAS: Ferramenta[] = [
     acao: 'definir_cobranca_parte',
   },
   {
+    name: 'definir_pagamento',
+    title: 'Condição de pagamento do orçamento',
+    description:
+      'Monta o fluxo de pagamento do orçamento (igual à aba Pagamento do HEROGRAN): linhas de sinal, entrada e pagamento, cada uma com forma, valor e quando. ' +
+      'Parcelas = várias linhas tipo pagamento com o mesmo valor (ex.: 4x de R$ 263,88 no Cartão = 4 linhas). ' +
+      'A soma do fluxo deve bater com o valor total do orçamento (use ver_orcamento antes). Esse fluxo substitui o texto padrão no PDF. ' +
+      'Mostre o resumo e peça confirmação antes de gravar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        fluxo: {
+          type: 'array', minItems: 1, maxItems: 60,
+          items: {
+            type: 'object',
+            properties: {
+              tipo: { type: 'string', enum: ['sinal', 'entrada', 'pagamento'] },
+              forma: { type: 'string', description: 'Forma de pagamento (ex.: Pix, Cartão de crédito, Boleto)' },
+              valor: { type: 'number', minimum: 0 },
+              quando: { type: 'string', description: 'Ex.: Na assinatura, Na medição, No término, ou uma data' },
+            },
+            required: ['tipo', 'valor'],
+            additionalProperties: false,
+          },
+        },
+        prazo_entrega: { type: 'string', description: 'Opcional' },
+        validade: { type: 'string', description: 'Validade da proposta, opcional' },
+        orcamento: { type: 'string', description: 'Nome do orçamento, opcional (padrão: o ativo)' },
+      },
+      required: ['negocio_id', 'fluxo'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false, title: 'Condição de pagamento do orçamento' },
+    acao: 'definir_pagamento',
+  },
+  {
+    name: 'adicionar_servico_orcamento',
+    title: 'Serviço só neste orçamento',
+    description:
+      'Inclui um serviço com nome e valor livres somente neste orçamento (não entra no cadastro de serviços), igual à chave "Incluir somente neste orçamento". ' +
+      'Peça confirmação antes de gravar.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        nome: { type: 'string' },
+        valor: { type: 'number', minimum: 0, description: 'Valor unitário em R$' },
+        quantidade: { type: 'integer', minimum: 1, default: 1 },
+        orcamento: { type: 'string', description: 'Nome do orçamento, opcional (padrão: o ativo)' },
+      },
+      required: ['negocio_id', 'nome', 'valor'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Serviço só neste orçamento' },
+    acao: 'adicionar_servico_orcamento',
+  },
+  {
+    name: 'duplicar_peca',
+    title: 'Duplicar peça do orçamento',
+    description: 'Cria uma cópia idêntica de uma peça do orçamento, logo depois da original. Use ver_orcamento para ver os nomes. Peça confirmação antes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string', description: 'Id da negociação' },
+        peca: { type: 'string', description: 'Nome da peça' },
+        ambiente: { type: 'string', description: 'Nome do ambiente (obrigatório se houver peças com o mesmo nome)' },
+        orcamento: { type: 'string', description: 'Nome do orçamento, opcional (padrão: o ativo)' },
+      },
+      required: ['negocio_id', 'peca'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false, title: 'Duplicar peça do orçamento' },
+    acao: 'duplicar_peca',
+  },
+  {
     name: 'adicionar_pecas_orcamento',
     title: 'Adicionar peças ao orçamento (CAD3D)',
     description:
@@ -420,7 +495,7 @@ export async function executarFerramenta(env: Env, props: Props, nome: string, a
   const r = linksAbsolutos(await acaoMcp(env, props, f.acao, args), base) as any;
 
   // Tudo automático: depois de lançar as peças, já calcula, grava o valor e gera o PDF
-  if (['adicionar_pecas_orcamento', 'definir_preco_manual', 'definir_cobranca_parte'].includes(nome) && r?.success) {
+  if (['adicionar_pecas_orcamento', 'definir_preco_manual', 'definir_cobranca_parte', 'definir_pagamento', 'adicionar_servico_orcamento', 'duplicar_peca'].includes(nome) && r?.success) {
     const p = await gerarPdfOrcamento(env, props, String(args.negocio_id || ''));
     const { aviso, ...resto } = r;
     return { ...resto, ...resumoPdf(p, env, origem), ...(p.ok || !aviso ? {} : { aviso }) };
