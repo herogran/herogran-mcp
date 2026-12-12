@@ -76,7 +76,7 @@ ${FONTE_LOGO}
     <ul>
       <li>Ver as negociações, orçamentos e projetos da sua marmoraria</li>
       <li>Criar negócios e projetos, se o seu perfil permitir</li>
-      <li>Nunca exclui nada, não marca negócio como ganho nem mexe em preços</li>
+      <li>Nunca exclui nada, não marca negócio como ganho nem dá desconto</li>
     </ul>
     <div class="botoes">
       <button class="sim" name="decision" value="approve">Entrar e permitir</button>
