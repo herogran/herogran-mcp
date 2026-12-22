@@ -1,4 +1,5 @@
 import { funcaoApp, type Env, type Props } from './base44';
+import { abrirNoApp } from './pdf';
 
 // ─────────────────────────────────────────────────────────────
 // Gestão pelo conector: financeiro (caixa, contas, DRE), conciliação,
@@ -167,7 +168,7 @@ export const FERRAMENTAS_GESTAO: FerramentaGestao[] = [
     title: 'Listar notas fiscais',
     description:
       'Lista as notas fiscais (NF-e e NFS-e) da marmoraria ou de uma negociação: número, tipo, situação, valor, cliente, data e o link do PDF. ' +
-      'A emissão, o cancelamento e a carta de correção são feitos na tela do Financeiro.',
+      'Cancelamento e carta de correção são feitos na tela do Financeiro; para emitir use preparar_nota_fiscal e emitir_nota_fiscal.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -180,6 +181,37 @@ export const FERRAMENTAS_GESTAO: FerramentaGestao[] = [
     },
     annotations: { ...leitura, title: 'Listar notas fiscais' },
     acao: 'listar_notas_fiscais',
+  },
+  {
+    name: 'preparar_nota_fiscal',
+    title: 'Preparar nota fiscal (prévia)',
+    description:
+      'Prepara a NF-e (peças e produtos) e a NFS-e (serviços) de uma negociação GANHA, com o mesmo cálculo da tela de emissão: ' +
+      'itens, valores, frete, rateio do desconto, cliente e o que falta no cadastro. NÃO emite nada. ' +
+      'Sempre use antes de emitir_nota_fiscal e mostre a prévia ao usuário. Leva de 15 a 40 segundos.',
+    inputSchema: { type: 'object', properties: { negocio_id: { type: 'string' } }, required: ['negocio_id'], additionalProperties: false },
+    annotations: { ...leitura, title: 'Preparar nota fiscal (prévia)' },
+    acao: 'preparar_nota_fiscal',
+  },
+  {
+    name: 'emitir_nota_fiscal',
+    title: 'Emitir nota fiscal',
+    description:
+      'Emite a NF-e e/ou a NFS-e de uma negociação ganha, com os itens que preparar_nota_fiscal mostrou (o servidor recalcula, nada é digitado pela IA). ' +
+      'Documento fiscal: só chame DEPOIS de mostrar a prévia e o usuário responder que quer emitir, e envie confirmacao = "EMITIR". ' +
+      'Só para os perfis Administrador e Financeiro.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        negocio_id: { type: 'string' },
+        tipos: { type: 'array', items: { type: 'string', enum: ['nfe', 'nfse'] }, description: 'Quais notas emitir (padrão: as que estiverem prontas)' },
+        confirmacao: { type: 'string', enum: ['EMITIR'], description: 'Escreva EMITIR só depois do usuário confirmar a prévia' },
+      },
+      required: ['negocio_id', 'confirmacao'],
+      additionalProperties: false,
+    },
+    annotations: { ...criacao, destructiveHint: true, title: 'Emitir nota fiscal' },
+    acao: 'emitir_nota_fiscal',
   },
   {
     name: 'ver_cronograma',
@@ -488,6 +520,45 @@ function etapaLegivel(e: any, hoje: string) {
   };
 }
 
+
+// ── nota fiscal ───────────────────────────────────────────────
+const NOME_NOTA: Record<string, string> = { nfe: 'NF-e (peças e produtos)', nfse: 'NFS-e (serviços)' };
+
+/** Mesmo cálculo da tela de emissão, feito pelo próprio HEROGRAN (página /preparar-nota no navegador na nuvem) */
+const prepararNota = (env: Env, props: Props, negocioId: string) =>
+  abrirNoApp(env, props, `/preparar-nota/${encodeURIComponent(negocioId)}`, '__herogranNota', 45_000, 'preparação da nota');
+
+function motivosBloqueio(p: any) {
+  const m: string[] = [];
+  if (!p.cliente) m.push('Cliente da negociação não encontrado no cadastro de clientes.');
+  if ((p.falta_no_cliente || []).length) m.push(`Falta no cadastro do cliente: ${p.falta_no_cliente.join(', ')}.`);
+  if ((p.falta_na_empresa || []).length) m.push(`Falta na configuração fiscal da empresa: ${p.falta_na_empresa.join(', ')}.`);
+  if (p.conflito_nfse) m.push('Os serviços desta NFS-e têm código de serviço ou alíquota de ISS diferentes no cadastro. Emita pela tela, separando as notas.');
+  return m;
+}
+
+function previaLegivel(p: any, env: Env, negocioId: string) {
+  const pend = motivosBloqueio(p);
+  return {
+    pronta: pend.length === 0 && Object.keys(p.notas || {}).length > 0,
+    negociacao: p.negociacao,
+    ambiente: p.ambiente === 'simulacao' ? 'simulação (nota de teste, sem valor fiscal)' : p.ambiente,
+    orcamentos: (p.orcamentos || []).map((o: any) => ({ nome: o.nome, valor: brl(o.total) })),
+    cliente: p.cliente ? { nome: p.cliente.nome, documento: p.cliente.documento } : null,
+    ...(Number(p.desconto) > 0 ? { desconto_rateado: brl(p.desconto) } : {}),
+    notas: Object.entries(p.notas || {}).map(([tipo, n]: any) => ({
+      tipo: NOME_NOTA[tipo],
+      itens: n.itens.map((i: any) => ({ descricao: i.descricao, quantidade: i.quantidade, valor: brl(Number(i.valor_total)) })),
+      ...(Number(n.frete) > 0 ? { frete: brl(n.frete) } : {}),
+      valor_total: brl(n.valor_total),
+    })),
+    ...(Object.keys(p.ja_emitidas || {}).length ? { ja_emitidas: Object.entries(p.ja_emitidas).map(([t, v]: any) => `${NOME_NOTA[t]} nº ${v.numero ?? '—'} (${v.status})`) } : {}),
+    ...(pend.length ? { pendencias: pend } : {}),
+    proximo_passo: pend.length ? 'Corrija as pendências no sistema (cadastro do cliente ou Configurações → Fiscal) e prepare de novo.' : 'Mostre a prévia ao usuário. Se ele confirmar, chame emitir_nota_fiscal com confirmacao = "EMITIR".',
+    link: linkApp(env, `/negocio/${negocioId}`),
+  };
+}
+
 // ── execução ──────────────────────────────────────────────────
 export async function executarGestao(env: Env, props: Props, acao: string, args: Record<string, any>) {
   const hoje = hojeBR();
@@ -667,8 +738,44 @@ export async function executarGestao(env: Env, props: Props, acao: string, args:
           ...(n.status === 'rejeitada' || n.status === 'erro' ? { motivo: n.motivo_rejeicao || '' } : {}),
           ...(n.status === 'cancelada' ? { cancelada_em: String(n.cancelada_em || '').slice(0, 10), motivo_cancelamento: n.motivo_cancelamento || '' } : {}),
         })),
-        observacao: 'Emissão, cancelamento e carta de correção ficam na tela do Financeiro.',
+        observacao: 'Cancelamento e carta de correção ficam na tela do Financeiro.',
         link: linkApp(env, '/financeiro?v=notas'),
+      };
+    }
+
+    case 'preparar_nota_fiscal': {
+      const prev = await prepararNota(env, props, String(args.negocio_id || ''));
+      return prev.ok ? previaLegivel(prev, env, String(args.negocio_id)) : { pronta: false, motivo: prev.erro };
+    }
+
+    case 'emitir_nota_fiscal': {
+      if (args.confirmacao !== 'EMITIR') throw new Error('Mostre a prévia (preparar_nota_fiscal) e só emita depois do usuário confirmar, com confirmacao = "EMITIR".');
+      const negocioId = String(args.negocio_id || '');
+      const prev = await prepararNota(env, props, negocioId);
+      if (!prev.ok) throw new Error(prev.erro || 'Não foi possível preparar a nota.');
+      const bloqueios = motivosBloqueio(prev);
+      if (bloqueios.length) return { emitida: false, motivo: 'A nota ainda não pode ser emitida.', pendencias: bloqueios, link: linkApp(env, `/negocio/${negocioId}`) };
+      const prontas = Object.keys(prev.notas || {});
+      const pedidos = Array.isArray(args.tipos) && args.tipos.length ? args.tipos.filter((t: string) => prontas.includes(t)) : prontas;
+      if (!pedidos.length) return { emitida: false, motivo: 'Nenhuma das notas pedidas está pronta para emitir (pode já ter sido emitida).', ja_emitidas: prev.ja_emitidas };
+      const resultados: any[] = [];
+      for (const tipo of pedidos) {
+        const n = prev.notas[tipo];
+        try {
+          const r = (await funcaoApp(env, props, 'notaFiscal', {
+            acao: 'emitir', deal_id: negocioId, client_id: prev.cliente.id, tipo, itens: n.itens, frete: n.frete, valor_total: n.valor_total,
+          })) as any;
+          const nota = r.nota || {};
+          resultados.push({ tipo: NOME_NOTA[tipo], emitida: nota.status !== 'rejeitada' && nota.status !== 'erro', numero: nota.numero ?? null, status: nota.status, valor: brl(Number(nota.valor_total ?? n.valor_total)), ...(nota.url_pdf ? { pdf: nota.url_pdf } : {}), ...(nota.motivo_rejeicao ? { motivo: nota.motivo_rejeicao } : {}) });
+        } catch (e) {
+          resultados.push({ tipo: NOME_NOTA[tipo], emitida: false, erro: (e as Error).message });
+        }
+      }
+      return {
+        negociacao: prev.negociacao,
+        ambiente: prev.ambiente === 'simulacao' ? 'simulação (nota de teste, sem valor fiscal)' : prev.ambiente,
+        notas: resultados,
+        link: linkApp(env, `/negocio/${negocioId}`),
       };
     }
 

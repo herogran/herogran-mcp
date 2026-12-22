@@ -19,7 +19,12 @@ export interface ResultadoPdf {
 // cálculo + fotos 3D que faltarem (até 25 s) + PDF
 const TEMPO_MAX_MS = 85_000;
 
-export async function gerarPdfOrcamento(env: Env, props: Props, negocioId: string): Promise<ResultadoPdf> {
+/**
+ * Abre uma página do HEROGRAN num navegador na nuvem, logado como o usuário, e espera a
+ * página publicar o resultado em window[variavel]. Usado pela impressão do orçamento e
+ * pela preparação da nota fiscal.
+ */
+export async function abrirNoApp(env: Env, props: Props, caminho: string, variavel: string, tempoMax: number, rotulo: string): Promise<any> {
   if (!env.BROWSER) return { ok: false, erro: 'Navegador na nuvem não configurado no servidor.' };
   const base = env.APP_URL.replace(/\/$/, '');
   const host = new URL(base).hostname;
@@ -46,18 +51,22 @@ export async function gerarPdfOrcamento(env: Env, props: Props, negocioId: strin
       host,
       sessao,
     );
-    await page.goto(`${base}/imprimir/orcamento/${encodeURIComponent(negocioId)}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    await page.waitForFunction(() => (globalThis as any).__herogranPdf, { timeout: TEMPO_MAX_MS });
-    const r = (await page.evaluate(() => (globalThis as any).__herogranPdf)) as ResultadoPdf;
-    return r && typeof r === 'object' ? r : { ok: false, erro: 'A página de impressão não respondeu.' };
+    await page.goto(`${base}${caminho}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.waitForFunction((v: string) => (globalThis as any)[v], { timeout: tempoMax }, variavel);
+    const r = await page.evaluate((v: string) => (globalThis as any)[v], variavel);
+    return r && typeof r === 'object' ? r : { ok: false, erro: `A página de ${rotulo} não respondeu.` };
   } catch (e) {
     const msg = (e as Error)?.message || String(e);
-    if (/429|time limit/i.test(msg)) return { ok: false, erro: 'Limite diário do navegador na nuvem atingido. Gere o PDF pelo botão da negociação.' };
-    if (/timeout|Waiting failed/i.test(msg)) return { ok: false, erro: 'O orçamento demorou demais para gerar. Gere o PDF pelo botão da negociação.' };
-    return { ok: false, erro: `Não foi possível gerar o PDF agora (${msg}).` };
+    if (/429|time limit/i.test(msg)) return { ok: false, erro: `Limite diário do navegador na nuvem atingido. Faça a ${rotulo} pela tela do sistema.` };
+    if (/timeout|Waiting failed/i.test(msg)) return { ok: false, erro: `A ${rotulo} demorou demais. Tente de novo ou use a tela do sistema.` };
+    return { ok: false, erro: `Não foi possível fazer a ${rotulo} agora (${msg}).` };
   } finally {
     try { await browser?.close(); } catch { /* segue */ }
   }
+}
+
+export async function gerarPdfOrcamento(env: Env, props: Props, negocioId: string): Promise<ResultadoPdf> {
+  return abrirNoApp(env, props, `/imprimir/orcamento/${encodeURIComponent(negocioId)}`, '__herogranPdf', TEMPO_MAX_MS, 'geração do PDF');
 }
 
 export const brl = (v: unknown) =>
