@@ -1,5 +1,6 @@
 import { acaoMcp, type Env, type Props } from './base44';
 import { gerarPdfOrcamento, brl, linkPdfProprio, type ResultadoPdf } from './pdf';
+import { FERRAMENTAS_GESTAO, executarGestao } from './gestao';
 
 // Ferramentas que o Claude/ChatGPT enxergam. Cada uma vira uma ação da função
 // mcpHerogran no Base44, que aplica empresa, perfil e permissões.
@@ -575,6 +576,7 @@ export const FERRAMENTAS: Ferramenta[] = [
     annotations: { ...criacao, title: 'Adicionar peças ao orçamento (CAD3D)' },
     acao: 'adicionar_pecas_orcamento',
   },
+  ...FERRAMENTAS_GESTAO,
 ];
 
 /** Troca caminhos relativos ("/negocio/123") por links completos do app, em qualquer profundidade */
@@ -605,6 +607,9 @@ export async function executarFerramenta(env: Env, props: Props, nome: string, a
   const f = FERRAMENTAS.find((x) => x.name === nome);
   if (!f) throw new Error(`Ferramenta desconhecida: ${nome}`);
   const base = env.APP_URL.replace(/\/$/, '');
+
+  // Financeiro, conciliação, nota fiscal e cronograma: funções do próprio app
+  if (FERRAMENTAS_GESTAO.some((g) => g.name === nome)) return executarGestao(env, props, f.acao, args);
 
   // PDF + valor pelo próprio HEROGRAN (navegador na nuvem)
   if (f.acao === 'gerar_pdf') {

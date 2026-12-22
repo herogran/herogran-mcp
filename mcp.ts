@@ -12,7 +12,9 @@ const INSTRUCOES =
   'Os dados são só da marmoraria do usuário conectado e seguem o perfil de acesso dele. ' +
   'Valores em R$. Antes de criar um negócio ou projeto, confirme os dados com o usuário. ' +
   'Sempre entregue os links devolvidos para o usuário abrir no HEROGRAN. ' +
-  'Para montar orçamento no CAD3D, pergunte as peças uma a uma (como o formulário do sistema) e use adicionar_pecas_orcamento.';
+  'Para montar orçamento no CAD3D, pergunte as peças uma a uma (como o formulário do sistema) e use adicionar_pecas_orcamento. ' +
+  'Gestão: resumo_financeiro (caixa e fluxo), listar_contas, dre, lançamentos e baixas, situacao_conciliacao, listar_notas_fiscais e o cronograma da produção. ' +
+  'Financeiro só para Administrador e Financeiro. Confirme valores e datas antes de lançar ou dar baixa.';
 
 type Mensagem = { jsonrpc: '2.0'; id?: string | number | null; method?: string; params?: any };
 

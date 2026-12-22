@@ -58,6 +58,11 @@ export async function acaoMcp(env: Env, props: Props, action: string, args: Reco
   return chamarFuncao(env, 'mcpHerogran', { ...args, action, token: props.heroToken });
 }
 
+/** Qualquer função do app que aceita o token HEROGRAN (financeiro, nota fiscal, cronograma...) */
+export async function funcaoApp(env: Env, props: Props, nome: string, corpo: Record<string, unknown> = {}) {
+  return chamarFuncao(env, nome, { ...corpo, token: props.heroToken });
+}
+
 /** Lê o exp do JWT do HEROGRAN (só leitura; quem valida a assinatura é o app) */
 export function expDoToken(token: string): number {
   try {
